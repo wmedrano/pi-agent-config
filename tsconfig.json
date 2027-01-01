@@ -10,6 +10,9 @@
     "forceConsistentCasingInFileNames": true,
     // TODO(wmedrano): Automatically update locations on update
     "paths": {
+      "@earendil-works/pi-ai": [
+        "./install/releases/1.12.0/node_modules/@earendil-works/pi-ai/dist/index.d.ts"
+      ],
       "@earendil-works/pi-coding-agent": [
         "./install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/index.d.ts"
       ],

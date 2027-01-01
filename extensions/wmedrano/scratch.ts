@@ -2,13 +2,14 @@ import {
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { getCapabilities, hyperlink } from "@earendil-works/pi-tui";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export class Scratch {
   readonly root: string;
   lastEditedPlan: string = "";
+  lastBtw: string = "";
 
   constructor(sessionId: string) {
     this.root = join("/tmp/pi/scratch", sessionId);
@@ -20,19 +21,23 @@ export class Scratch {
 
   updateScratchStatus(ctx: ExtensionContext): void {
     const hyperlinks = getCapabilities().hyperlinks;
-    const scratchStatus = hyperlinks
-      ? hyperlink("📁 scratch/", pathToFileURL(this.root).href)
-      : this.root;
-    let status = scratchStatus;
+    const formatLink = (label: string, filePath: string): string =>
+      hyperlinks ? hyperlink(label, pathToFileURL(filePath).href) : filePath;
 
+    const parts = [formatLink("📁 scratch/", this.root)];
     if (this.lastEditedPlan) {
-      const planStatus = hyperlinks
-        ? hyperlink("📄 plan", pathToFileURL(this.lastEditedPlan).href)
-        : this.lastEditedPlan;
-      status += ` • ${planStatus}`;
+      parts.push(formatLink("📄 plan", this.lastEditedPlan));
+    }
+    if (this.lastBtw) {
+      parts.push(formatLink("💬 btw", this.lastBtw));
     }
 
-    ctx.ui.setStatus("wmedrano-scratch", ctx.ui.theme.fg("dim", status));
+    ctx.ui.setStatus("wmedrano-scratch", ctx.ui.theme.fg("dim", parts.join(" • ")));
+  }
+
+  setLastBtw(ctx: ExtensionContext, filePath: string): void {
+    this.lastBtw = filePath;
+    this.updateScratchStatus(ctx);
   }
 
   notifyEdited(ctx: ExtensionContext, filePath: string): void {
@@ -61,6 +66,12 @@ export class Scratch {
     const directory = join(this.root, subdirectory);
     mkdirSync(directory, { recursive: true });
     const timestamp = new Date().toISOString().slice(0, 19).replace(/\D/g, "");
-    return join(directory, `${timestamp}.${extension}`);
+    let candidate = join(directory, `${timestamp}.${extension}`);
+    let suffix = 1;
+    while (existsSync(candidate)) {
+      candidate = join(directory, `${timestamp}-${suffix}.${extension}`);
+      suffix += 1;
+    }
+    return candidate;
   }
 }

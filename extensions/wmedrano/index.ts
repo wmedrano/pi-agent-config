@@ -14,9 +14,12 @@ import {
   isWriteToolResult,
   type BeforeAgentStartEvent,
   type ExtensionAPI,
+  type ExtensionCommandContext,
   type ExtensionContext,
   type SessionStartEvent,
+  type ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
+import { registerBtwCommand } from "./btw";
 import { Scratch } from "./scratch";
 
 export { Scratch };
@@ -33,16 +36,18 @@ function getScratch(sessionId: string): Scratch {
 }
 
 export default function(pi: ExtensionAPI) {
+  registerBtwCommand(pi, getScratch);
+
   pi.registerCommand("plan", {
     description: "Ask the agent to create a plan",
-    handler: async (args, ctx) => {
+    handler: async (args: string, ctx: ExtensionCommandContext) => {
       const scratch = getScratch(ctx.sessionManager.getSessionId());
       const planPath = scratch.file("plan");
       const rawTask = args.trim();
       const task = rawTask
         ? rawTask
         : "Infer the task from the current conversation.";
-      const prompt = `# Plan Guidelines\n\n- Write the plan to ${planPath}.\n- Do not implement until the user has approved.\n\n#Task\n\n${task}`;
+      const prompt = `# Plan Guidelines\n\n- Write the plan to ${planPath}.\n- Do not implement until the user has approved.\n\n# Task\n\n${task}`;
 
       if (ctx.isIdle()) {
         pi.sendUserMessage(prompt);
@@ -60,7 +65,7 @@ export default function(pi: ExtensionAPI) {
     ctx.ui.notify(`Using scratch directory: ${scratch.root}`, "info");
   });
 
-  pi.on("tool_result", (event, ctx) => {
+  pi.on("tool_result", (event: ToolResultEvent, ctx: ExtensionContext) => {
     if (!event.isError && (isEditToolResult(event) || isWriteToolResult(event))) {
       const filePath = event.input.path;
       if (typeof filePath === "string") {
