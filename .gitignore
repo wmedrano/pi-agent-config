@@ -1,0 +1,12 @@
+# Pi agent local state and credentials
+auth.json
+models-store.json
+sessions/
+
+# Local Pi agent files and installations
+bin/
+install/
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
