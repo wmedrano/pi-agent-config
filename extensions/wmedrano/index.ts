@@ -10,42 +10,16 @@
  */
 
 import {
+  isEditToolResult,
+  isWriteToolResult,
   type BeforeAgentStartEvent,
   type ExtensionAPI,
   type ExtensionContext,
   type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
-import { getCapabilities, hyperlink } from "@earendil-works/pi-tui";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { Scratch } from "./scratch";
 
-export class Scratch {
-  readonly root: string;
-
-  constructor(sessionId: string) {
-    this.root = join("/tmp/pi/scratch", sessionId);
-  }
-
-  ensureDirectory(): void {
-    mkdirSync(this.root, { recursive: true });
-  }
-
-  updateScratchStatus(ctx: ExtensionContext): void {
-    const label = "📁 scratch/";
-    const status = getCapabilities().hyperlinks
-      ? hyperlink(label, pathToFileURL(this.root).href)
-      : this.root;
-    ctx.ui.setStatus("wmedrano-scratch", status);
-  }
-
-  file(subdirectory: string, extension = "md"): string {
-    const directory = join(this.root, subdirectory);
-    mkdirSync(directory, { recursive: true });
-    const timestamp = new Date().toISOString().slice(0, 19).replace(/\D/g, "");
-    return join(directory, `${timestamp}.${extension}`);
-  }
-}
+export { Scratch };
 
 const scratchCache = new Map<string, Scratch>();
 
@@ -64,10 +38,11 @@ export default function(pi: ExtensionAPI) {
     handler: async (args, ctx) => {
       const scratch = getScratch(ctx.sessionManager.getSessionId());
       const planPath = scratch.file("plan");
-      const task = args.trim()
-        ? `for: ${args.trim()}`
-        : "based on the current conversation";
-      const prompt = `Make a plan ${task}.\n\n- Write the plan to ${planPath}.\n- Do not implement until the user has approved.`;
+      const rawTask = args.trim();
+      const task = rawTask
+        ? rawTask
+        : "Infer the task from the current conversation.";
+      const prompt = `# Plan Guidelines\n\n- Write the plan to ${planPath}.\n- Do not implement until the user has approved.\n\n#Task\n\n${task}`;
 
       if (ctx.isIdle()) {
         pi.sendUserMessage(prompt);
@@ -83,6 +58,16 @@ export default function(pi: ExtensionAPI) {
     scratch.updateScratchStatus(ctx);
 
     ctx.ui.notify(`Using scratch directory: ${scratch.root}`, "info");
+  });
+
+  pi.on("tool_result", (event, ctx) => {
+    if (!event.isError && (isEditToolResult(event) || isWriteToolResult(event))) {
+      const filePath = event.input.path;
+      if (typeof filePath === "string") {
+        const scratch = getScratch(ctx.sessionManager.getSessionId());
+        scratch.notifyEdited(ctx, filePath);
+      }
+    }
   });
 
   pi.on("before_agent_start", (event: BeforeAgentStartEvent, ctx: ExtensionContext) => {
