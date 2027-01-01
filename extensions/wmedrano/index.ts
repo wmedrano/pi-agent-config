@@ -15,32 +15,62 @@ import {
   type ExtensionContext,
   type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
-import { mkdirSync, existsSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-export default function(pi: ExtensionAPI) {
-  pi.on("session_start", async (event: SessionStartEvent, ctx: ExtensionContext) => {
-    const sessionId = ctx.sessionManager.getSessionId();
-    const scratchDir = join("/tmp/pi/scratch", sessionId);
-    if (!existsSync(scratchDir)) {
-      mkdirSync(scratchDir, { recursive: true });
-    }
+export class Scratch {
+  readonly root: string;
 
-    ctx.ui.notify(`Created scratch directory: ${scratchDir}`, "info");
+  constructor(sessionId: string) {
+    this.root = join("/tmp/pi/scratch", sessionId);
+  }
+
+  ensureDirectory(): void {
+    mkdirSync(this.root, { recursive: true });
+  }
+
+  file(subdirectory: string, extension = "md"): string {
+    const directory = join(this.root, subdirectory);
+    mkdirSync(directory, { recursive: true });
+    const timestamp = new Date().toISOString().slice(0, 19).replace(/\D/g, "");
+    return join(directory, `${timestamp}.${extension}`);
+  }
+}
+
+export default function(pi: ExtensionAPI) {
+  pi.registerCommand("plan", {
+    description: "Ask the agent to create a plan",
+    handler: async (args, ctx) => {
+      const scratch = new Scratch(ctx.sessionManager.getSessionId());
+      const planPath = scratch.file("plan");
+      const task = args.trim()
+        ? `for: ${args.trim()}`
+        : "based on the current conversation";
+      const prompt = `Make a plan ${task}.\n\n- Write the plan to ${planPath}.\n- Do not implement until the user has approved.`;
+
+      if (ctx.isIdle()) {
+        pi.sendUserMessage(prompt);
+      } else {
+        pi.sendUserMessage(prompt, { deliverAs: "followUp" });
+      }
+    },
   });
 
-  pi.on("before_agent_start", async (event: BeforeAgentStartEvent, ctx: ExtensionContext) => {
+  pi.on("session_start", async (event: SessionStartEvent, ctx: ExtensionContext) => {
     const sessionId = ctx.sessionManager.getSessionId();
-    const scratchDir = join("/tmp/pi/scratch", sessionId);
+    const scratch = new Scratch(sessionId);
+    scratch.ensureDirectory();
 
-    // Add scratch directory to system prompt
-    const scratchSection = `
-    <scratch>
-    - Use ${scratchDir} for writing temporary files such as plans and one-off scripts.
-    </scratch>`;
+    ctx.ui.notify(`Using scratch directory: ${scratch.root}`, "info");
+  });
 
-    return {
-      systemPrompt: event.systemPrompt + scratchSection,
-    };
+  pi.on("before_agent_start", (event: BeforeAgentStartEvent, ctx: ExtensionContext) => {
+    const sessionId = ctx.sessionManager.getSessionId();
+    const scratch = new Scratch(sessionId);
+
+    // Add scratch directory as a structured prompt section
+    event.systemPromptOptions.sections.scratch = `
+    - Use ${scratch.root} for writing temporary files such as plans and one-off scripts.
+    `;
   });
 }
