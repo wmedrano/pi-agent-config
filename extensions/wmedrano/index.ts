@@ -15,8 +15,10 @@ import {
   type ExtensionContext,
   type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
+import { getCapabilities, hyperlink } from "@earendil-works/pi-tui";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export class Scratch {
   readonly root: string;
@@ -29,6 +31,14 @@ export class Scratch {
     mkdirSync(this.root, { recursive: true });
   }
 
+  updateScratchStatus(ctx: ExtensionContext): void {
+    const label = "📁 scratch/";
+    const status = getCapabilities().hyperlinks
+      ? hyperlink(label, pathToFileURL(this.root).href)
+      : this.root;
+    ctx.ui.setStatus("wmedrano-scratch", status);
+  }
+
   file(subdirectory: string, extension = "md"): string {
     const directory = join(this.root, subdirectory);
     mkdirSync(directory, { recursive: true });
@@ -37,11 +47,22 @@ export class Scratch {
   }
 }
 
+const scratchCache = new Map<string, Scratch>();
+
+function getScratch(sessionId: string): Scratch {
+  let scratch = scratchCache.get(sessionId);
+  if (!scratch) {
+    scratch = new Scratch(sessionId);
+    scratchCache.set(sessionId, scratch);
+  }
+  return scratch;
+}
+
 export default function(pi: ExtensionAPI) {
   pi.registerCommand("plan", {
     description: "Ask the agent to create a plan",
     handler: async (args, ctx) => {
-      const scratch = new Scratch(ctx.sessionManager.getSessionId());
+      const scratch = getScratch(ctx.sessionManager.getSessionId());
       const planPath = scratch.file("plan");
       const task = args.trim()
         ? `for: ${args.trim()}`
@@ -57,16 +78,15 @@ export default function(pi: ExtensionAPI) {
   });
 
   pi.on("session_start", async (event: SessionStartEvent, ctx: ExtensionContext) => {
-    const sessionId = ctx.sessionManager.getSessionId();
-    const scratch = new Scratch(sessionId);
+    const scratch = getScratch(ctx.sessionManager.getSessionId());
     scratch.ensureDirectory();
+    scratch.updateScratchStatus(ctx);
 
     ctx.ui.notify(`Using scratch directory: ${scratch.root}`, "info");
   });
 
   pi.on("before_agent_start", (event: BeforeAgentStartEvent, ctx: ExtensionContext) => {
-    const sessionId = ctx.sessionManager.getSessionId();
-    const scratch = new Scratch(sessionId);
+    const scratch = getScratch(ctx.sessionManager.getSessionId());
 
     // Add scratch directory as a structured prompt section
     event.systemPromptOptions.sections.scratch = `
